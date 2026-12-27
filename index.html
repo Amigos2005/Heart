@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<title>Секретное сообщение</title>
+<meta name="claude:search" content="Романтическая страница-сюрприз на чёрном фоне: терминал печатает строки, по нажатию кнопки из фраз «я тебя люблю» на разных языках складывается красное сердце. Подходит для Telegram Mini App. Animated love heart made of words.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;color:#fff;overflow:hidden}
+#term{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:0 16px;font:clamp(11px,3.3vw,18px)/1.5 "Fira Code",ui-monospace,Menlo,monospace;transition:opacity .7s;cursor:pointer}
+#term p{margin:0 0 6px;min-height:1.5em}
+#sys{color:#d81b4a;text-shadow:0 0 8px #d81b4a88}
+#ready{color:#4ade80;text-shadow:0 0 10px #4ade80}
+#more{opacity:0;transition:opacity .5s}
+#more.on{opacity:1}
+#term #say{font-style:italic;margin:20px 0}
+#hint{color:#9a9a9a;font-size:.8em;margin-top:18px!important}
+button{display:flex;align-items:center;gap:12px;min-height:46px;padding:0 22px;background:#8b0020;border:1px solid #d81b4a;color:#fff;font:600 .9em "Fira Code",ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+button:active{background:#d0002f}
+button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#heart{position:fixed;inset:0;pointer-events:none;transition:opacity 1.2s}
+#heart span{position:absolute;white-space:nowrap;font-family:Arial,Helvetica,sans-serif;font-weight:700;line-height:1;opacity:0;color:#d3263c}
+#heart span.on{animation:pop 1.5s forwards}
+@keyframes pop{0%{opacity:0;color:#d3263c}25%,55%{opacity:1;color:#fff}100%{opacity:1;color:#d3263c}}
+.gone{opacity:0!important;pointer-events:none}
+@media (prefers-reduced-motion:reduce){#heart span.on{animation:none;opacity:1}}
+</style></head><body>
+<div id="term">
+  <p id="sys"></p>
+  <p>[status] <span id="ready"></span></p>
+  <div id="more"><p id="say"></p>
+    <button id="open"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span id="label"></span></button>
+    <p id="hint"></p></div>
+</div>
+<div id="heart" role="img" aria-label="Сердце из фраз «я тебя люблю» на разных языках"></div>
+<script>
+{
+// ====== МЕНЯЙ ТЕКСТ ЗДЕСЬ ======
+const TEXT = {
+  system: '[system] Initializing heart.PROTOCOL_v2.0...',
+  say:    '> Секретное сообщение для тебя, открой его',
+  button: 'Секретное сообщение',
+  hint:   '(или просто нажми в любом месте)'
+};
+const WORDS = ['Я тебя люблю','I love you','Je t\'aime','Ti amo','Te amo','Ich liebe dich','Я тебе кохаю','Səni sevirəm','Miluji tě','Seni seviyorum','Kocham cię','Eu te amo','Ik hou van jou','Jag älskar dig','Σ\' αγαπώ','Anh yêu em','Aku cinta kamu','愛してる','我爱你','사랑해','ฉันรักเธอ'];
+const TINY = ['사랑해','我爱你','Ti amo','Te amo']; // короткие, для кончика
+const OUTLINE = 7500, FILL = 9000, HOLD = 4000; // миллисекунды
+// ================================
+
+const $ = id => document.getElementById(id), wait = ms => new Promise(r => setTimeout(r, ms));
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const pen = document.createElement('canvas').getContext('2d');
+const pick = a => a[Math.random() * a.length | 0];
+let opened = false, ready = false, run = 0;
+
+// Контур сердца: t=0 — выемка сверху, дальше по часовой стрелке
+const curve = Array.from({length: 720}, (_, i) => { const t = i / 720 * 2 * Math.PI;
+  return [16 * Math.sin(t) ** 3, 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)]; });
+
+function build() {
+  const box = $('heart'), W = innerWidth, H = innerHeight, rows = 24;
+  const k = Math.min((W - 16) / 32, (H - 40) / 30, 22), step = 28.5 * k / rows;
+  const cx = W / 2, cy = H / 2 - 2.5 * k, edge = [], inner = [];
+  box.textContent = '';
+  for (let r = 0; r < rows; r++) {
+    const y = 11.6 - (r + .5) * 28.2 / rows, cuts = [];
+    curve.forEach((p, i) => { const q = curve[(i + 1) % 720];
+      if ((p[1] > y) !== (q[1] > y)) cuts.push(p[0] + (y - p[1]) / (q[1] - p[1]) * (q[0] - p[0])); });
+    cuts.sort((a, b) => a - b);
+    for (let c = 0; c + 1 < cuts.length; c += 2) {
+      const two = cuts.length > 2, L = cuts[c] * k + (two && c ? step * .35 : 0), R = cuts[c + 1] * k - (two && !c ? step * .35 : 0), gap = step * .5, row = [];
+      let used = 0, last = '';
+      for (let miss = 0; miss < 25;) {
+        const text = pick(r > rows - 3 ? TINY : WORDS), size = step * (.6 + Math.random() * .22);
+        pen.font = `700 ${size}px Arial,Helvetica,sans-serif`;
+        const w = pen.measureText(text).width;
+        if (text === last || (used + w > R - L && row.length)) { miss++; continue; }
+        if (!row.length && w > R - L && miss < 20) { miss++; continue; }
+        row.push({text, size, w}); used += w + gap; last = text;
+      }
+      if (!row.length) { pen.font = `700 ${step * .6}px Arial`; row.push({text: '사랑해', size: step * .6, w: pen.measureText('사랑해').width}); used = row[0].w + gap; }
+      const free = R - L - (used - gap), add = row.length > 1 ? free / (row.length - 1) : 0;
+      let x = row.length > 1 ? L : L + free / 2;
+      row.forEach((o, i) => {
+        const el = document.createElement('span');
+        el.textContent = o.text;
+        el.style.cssText = `left:${cx + x}px;top:${cy - y * k - o.size / 2}px;font-size:${o.size}px`;
+        box.append(el);
+        if (i === 0 || i === row.length - 1) {
+          const px = (i === 0 ? L : R) / k; let best = 0, d = 1e9;
+          curve.forEach((p, n) => { const e = (p[0] - px) ** 2 + (p[1] - y) ** 2; if (e < d) { d = e; best = n; } });
+          edge.push([best, el]);
+        } else inner.push([r + Math.random() * 9, el]);
+        x += o.w + gap + add;
+      });
+    }
+  }
+  return [edge, inner].map(a => a.sort((p, q) => p[0] - q[0]).map(p => p[1]));
+}
+
+async function play() {
+  const me = ++run, box = $('heart');
+  while (me === run) {
+    const [edge, inner] = build();
+    box.classList.remove('gone');
+    for (const [list, time] of [[edge, OUTLINE], [inner, FILL]]) {
+      const t0 = performance.now();
+      for (let i = 0; i < list.length;) {
+        const n = calm ? list.length : (performance.now() - t0) / time * list.length;
+        while (i < list.length && i <= n) list[i++].classList.add('on');
+        await wait(30); if (me !== run) return;
+      }
+    }
+    if (calm) return;
+    await wait(1500 + HOLD); if (me !== run) return;
+    box.classList.add('gone');
+    await wait(1400);
+  }
+}
+
+function open() {
+  if (!ready || opened) return;
+  opened = true;
+  try { window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('medium'); } catch {}
+  $('term').classList.add('gone');
+  setTimeout(play, 600);
+}
+
+async function boot() {
+  $('say').textContent = TEXT.say; $('label').textContent = TEXT.button; $('hint').textContent = TEXT.hint;
+  await wait(400);
+  for (let i = 1; i <= TEXT.system.length; i++) { $('sys').textContent = TEXT.system.slice(0, i); await wait(calm ? 0 : 42); }
+  await wait(300); $('ready').textContent = 'READY';
+  await wait(400); $('more').classList.add('on'); ready = true;
+}
+$('term').addEventListener('click', open);
+let w0 = innerWidth, timer;
+addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(() => { if (opened && innerWidth !== w0) play(); w0 = innerWidth; }, 250); });
+boot();
+}
+</script>
+<script async src="https://telegram.org/js/telegram-web-app.js" onload="try{const a=Telegram.WebApp;a.ready();a.expand();a.setHeaderColor('#000000');a.setBackgroundColor('#000000')}catch(e){}"></script>
+</body></html>
